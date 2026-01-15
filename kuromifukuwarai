@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>小悪魔ウサギの福笑い（目隠しモード）</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700&display=swap');
+
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            background-color: #f3e8ff;
+            background-image: radial-gradient(#e9d5ff 20%, transparent 20%), radial-gradient(#e9d5ff 20%, transparent 20%);
+            background-position: 0 0, 10px 10px;
+            background-size: 20px 20px;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        .game-area {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            max-width: 600px;
+            margin: 0 auto;
+            overflow: hidden;
+            background: white;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            border-radius: 20px;
+            border: 4px solid #4c1d95;
+            transition: all 0.3s ease;
+        }
+
+        .base-face {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -45%); /* 少し下にずらして上部のメッセージと被らないように調整 */
+            width: 300px;
+            height: 360px;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .part {
+            position: absolute;
+            cursor: grab;
+            filter: drop-shadow(2px 2px 0px rgba(0,0,0,0.1));
+            transition: transform 0.1s, opacity 0.3s;
+            touch-action: none;
+            user-select: none;
+            z-index: 10;
+        }
+
+        /* 顔エリアに配置され、かつドラッグ中でないパーツを隠す */
+        #canvas:not(.reveal-mode) .placed-part:not(.dragging) {
+            opacity: 0;
+        }
+
+        .part.dragging {
+            cursor: grabbing;
+            transform: scale(1.1);
+            z-index: 100;
+            filter: drop-shadow(5px 5px 5px rgba(0,0,0,0.2));
+            opacity: 1 !important;
+        }
+
+        /* パーツトレイ */
+        .parts-tray {
+            background: rgba(255, 255, 255, 0.9);
+            border-top: 3px solid #d8b4fe;
+            backdrop-filter: blur(5px);
+        }
+
+        #tray .part {
+            opacity: 1 !important;
+        }
+
+        .hidden-ui {
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.5s;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+        .animate-float {
+            animation: float 3s ease-in-out infinite;
+        }
+
+        .guide-text {
+            position: absolute;
+            top: 15%;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(76, 29, 149, 0.1);
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            color: #4c1d95;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        /* 結果発表時のオーバーレイ（絵を隠さないように上部に配置） */
+        #celebration {
+            position: absolute;
+            top: 5%;
+            left: 0;
+            width: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            z-index: 60;
+            opacity: 0;
+            transition: opacity 0.5s;
+        }
+
+        #celebration.visible {
+            opacity: 1;
+        }
+
+        .result-card {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 10px 25px;
+            border-radius: 50px;
+            border: 3px solid #f472b6;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            text-align: center;
+            pointer-events: auto;
+        }
+
+        /* キラキラ演出 */
+        .sparkle {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background: #f472b6;
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 50;
+            animation: explode 1s ease-out forwards;
+        }
+
+        @keyframes explode {
+            0% { transform: translate(0, 0) scale(1); opacity: 1; }
+            100% { transform: translate(var(--tx), var(--ty)) scale(0); opacity: 0; }
+        }
+
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col items-center justify-center p-2 text-slate-800">
+
+    <!-- ヘッダー -->
+    <header id="game-header" class="w-full max-w-xl flex justify-between items-center mb-2 px-2 z-50 transition-opacity duration-300">
+        <div>
+            <h1 class="text-xl md:text-2xl font-bold text-purple-900 drop-shadow-sm">😈 福笑い：目隠しモード</h1>
+            <p class="text-[10px] text-purple-500 font-bold">置くと消えます。手探りで顔を作ってね！</p>
+        </div>
+        <div class="flex gap-2">
+            <button onclick="resetGame()" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-1 px-3 rounded-full text-sm shadow transition">
+                リセット
+            </button>
+            <button onclick="toggleFinish()" id="finish-btn" class="bg-pink-500 hover:bg-pink-600 text-white font-bold py-1 px-4 rounded-full text-sm shadow transition animate-float border-2 border-white">
+                完成！
+            </button>
+        </div>
+    </header>
+
+    <!-- ゲームエリア -->
+    <main class="flex-1 w-full max-w-xl relative flex flex-col min-h-0">
+        
+        <div id="canvas" class="game-area relative bg-white flex-1">
+            <div id="guide" class="guide-text">パーツを顔の上に置いてね</div>
+
+            <!-- 完成時の上部メッセージ -->
+            <div id="celebration">
+                <div class="result-card">
+                    <h2 class="text-xl font-bold text-pink-600">✨ 完成！！ ✨</h2>
+                    <p class="text-[10px] text-purple-500 font-bold">かわいい小悪魔になったかな？</p>
+                    <button onclick="toggleFinish()" class="mt-1 bg-purple-600 text-white px-4 py-1 rounded-full text-xs font-bold hover:bg-purple-700 transition">
+                        なおす
+                    </button>
+                </div>
+            </div>
+
+            <!-- ベースの顔 -->
+            <svg class="base-face" viewBox="0 0 320 380" xmlns="http://www.w3.org/2000/svg">
+                <path d="M60,120 C20,120 10,200 10,240 C10,320 60,370 160,370 C260,370 310,320 310,240 C310,200 300,120 260,120" fill="#1a1a1a" />
+                <path d="M60,130 L20,20 L100,80" fill="#1a1a1a" stroke="#1a1a1a" stroke-width="20" stroke-linejoin="round"/>
+                <path d="M260,130 L300,20 L220,80" fill="#1a1a1a" stroke="#1a1a1a" stroke-width="20" stroke-linejoin="round"/>
+                <circle cx="20" cy="20" r="12" fill="#1a1a1a" />
+                <circle cx="300" cy="20" r="12" fill="#1a1a1a" />
+                <ellipse cx="160" cy="250" rx="110" ry="90" fill="white" />
+            </svg>
+        </div>
+
+        <!-- パーツトレイ -->
+        <div id="tray" class="parts-tray h-32 w-full absolute bottom-0 left-0 z-20 flex overflow-x-auto items-center p-2 gap-4 transition-transform duration-300">
+            <div class="text-[10px] text-purple-400 absolute top-1 left-2 font-bold pointer-events-none">パーツ置き場</div>
+        </div>
+
+    </main>
+
+    <script>
+        const PARTS_DATA = [
+            { id: 'eye-l', type: 'eye', w: 40, h: 50, svg: `<ellipse cx="20" cy="25" rx="12" ry="20" fill="#1a1a1a"/><path d="M8,10 L2,2" stroke="#1a1a1a" stroke-width="3"/><path d="M20,5 L20,-5" stroke="#1a1a1a" stroke-width="3"/>` },
+            { id: 'eye-r', type: 'eye', w: 40, h: 50, svg: `<ellipse cx="20" cy="25" rx="12" ry="20" fill="#1a1a1a"/><path d="M32,10 L38,2" stroke="#1a1a1a" stroke-width="3"/><path d="M20,5 L20,-5" stroke="#1a1a1a" stroke-width="3"/>` },
+            { id: 'eye-angry-l', type: 'eye', w: 40, h: 40, svg: `<path d="M5,15 Q20,35 35,15" fill="none" stroke="#1a1a1a" stroke-width="4"/><path d="M0,5 L40,20" stroke="#1a1a1a" stroke-width="3"/>` },
+            { id: 'eye-angry-r', type: 'eye', w: 40, h: 40, svg: `<path d="M5,15 Q20,35 35,15" fill="none" stroke="#1a1a1a" stroke-width="4"/><path d="M40,5 L0,20" stroke="#1a1a1a" stroke-width="3"/>` },
+            { id: 'nose', type: 'nose', w: 20, h: 15, svg: `<ellipse cx="10" cy="7.5" rx="6" ry="4" fill="#f472b6"/>` },
+            { id: 'mouth-smile', type: 'mouth', w: 40, h: 20, svg: `<path d="M2,5 Q20,25 38,5" fill="none" stroke="#1a1a1a" stroke-width="3" stroke-linecap="round"/>` },
+            { id: 'mouth-smirk', type: 'mouth', w: 40, h: 20, svg: `<path d="M2,10 Q10,0 20,10 T38,10" fill="none" stroke="#1a1a1a" stroke-width="3" stroke-linecap="round"/>` },
+            { id: 'skull', type: 'acc', w: 60, h: 60, svg: `<path d="M10,20 Q10,0 30,0 Q50,0 50,20 Q50,35 40,40 L40,50 L20,50 L20,40 Q10,35 10,20 Z" fill="#f9a8d4"/><circle cx="20" cy="20" r="5" fill="#522e66"/><circle cx="40" cy="20" r="5" fill="#522e66"/>` },
+            { id: 'cheek-l', type: 'cheek', w: 30, h: 20, svg: `<ellipse cx="15" cy="10" rx="12" ry="8" fill="#fbcfe8" opacity="0.6"/>` },
+            { id: 'cheek-r', type: 'cheek', w: 30, h: 20, svg: `<ellipse cx="15" cy="10" rx="12" ry="8" fill="#fbcfe8" opacity="0.6"/>` },
+        ];
+
+        const canvas = document.getElementById('canvas');
+        const tray = document.getElementById('tray');
+        const guide = document.getElementById('guide');
+        let isFinished = false;
+        let zIndexCounter = 100;
+
+        function init() {
+            PARTS_DATA.forEach(data => createPart(data));
+            document.body.addEventListener('touchmove', (e) => {
+                if (e.target.closest('.part') || e.target.closest('#canvas')) e.preventDefault();
+            }, { passive: false });
+        }
+
+        function createPart(data) {
+            const el = document.createElement('div');
+            el.className = 'part';
+            el.id = data.id;
+            el.style.width = data.w + 'px';
+            el.style.height = data.h + 'px';
+            el.innerHTML = `<svg width="100%" height="100%" viewBox="0 0 ${data.w} ${data.h}">${data.svg}</svg>`;
+            addDragListeners(el);
+            tray.appendChild(el);
+            el.style.position = 'relative'; 
+            el.style.margin = '0 10px';
+        }
+
+        function addDragListeners(el) {
+            let isDragging = false;
+            let startX, startY, initialLeft, initialTop;
+
+            const startDrag = (e) => {
+                if (isFinished) return;
+                isDragging = true;
+                el.style.zIndex = ++zIndexCounter;
+                
+                const clientX = e.type.includes('touch') ? e.touches[0].clientX : e.clientX;
+                const clientY = e.type.includes('touch') ? e.touches[0].clientY : e.clientY;
+
+                const rect = el.getBoundingClientRect();
+                const parentRect = canvas.getBoundingClientRect();
+
+                if (el.parentElement === tray) {
+                    tray.removeChild(el);
+                    canvas.appendChild(el);
+                    el.style.position = 'absolute';
+                    el.style.left = (rect.left - parentRect.left) + 'px';
+                    el.style.top = (rect.top - parentRect.top) + 'px';
+                    el.classList.add('placed-part');
+                    guide.style.display = 'none';
+                }
+
+                startX = clientX;
+                startY = clientY;
+                initialLeft = parseFloat(el.style.left || 0);
+                initialTop = parseFloat(el.style.top || 0);
+                el.classList.add('dragging');
+            };
+
+            const doDrag = (e) => {
+                if (!isDragging) return;
+                e.preventDefault();
+                const clientX = e.type.includes('touch') ? e.touches[0].clientX : e.clientX;
+                const clientY = e.type.includes('touch') ? e.touches[0].clientY : e.clientY;
+                el.style.left = `${initialLeft + (clientX - startX)}px`;
+                el.style.top = `${initialTop + (clientY - startY)}px`;
+            };
+
+            const endDrag = () => {
+                isDragging = false;
+                el.classList.remove('dragging');
+            };
+
+            el.addEventListener('mousedown', startDrag);
+            window.addEventListener('mousemove', doDrag);
+            window.addEventListener('mouseup', endDrag);
+            el.addEventListener('touchstart', startDrag, { passive: false });
+            window.addEventListener('touchmove', doDrag, { passive: false });
+            window.addEventListener('touchend', endDrag);
+        }
+
+        function toggleFinish() {
+            isFinished = !isFinished;
+            const header = document.getElementById('game-header');
+            const trayEl = document.getElementById('tray');
+            const celebration = document.getElementById('celebration');
+            const canvasEl = document.getElementById('canvas');
+
+            if (isFinished) {
+                header.classList.add('hidden-ui');
+                trayEl.classList.add('translate-y-full');
+                celebration.classList.add('visible');
+                canvasEl.style.borderColor = 'transparent';
+                canvasEl.classList.add('reveal-mode');
+                createSparkles();
+            } else {
+                header.classList.remove('hidden-ui');
+                trayEl.classList.remove('translate-y-full');
+                celebration.classList.remove('visible');
+                canvasEl.style.borderColor = '#4c1d95';
+                canvasEl.classList.remove('reveal-mode');
+            }
+        }
+
+        function createSparkles() {
+            for(let i=0; i<30; i++) {
+                const s = document.createElement('div');
+                s.className = 'sparkle';
+                s.style.left = '50%';
+                s.style.top = '40%';
+                const tx = (Math.random() - 0.5) * 400 + 'px';
+                const ty = (Math.random() - 0.5) * 400 + 'px';
+                s.style.setProperty('--tx', tx);
+                s.style.setProperty('--ty', ty);
+                s.style.backgroundColor = ['#f472b6', '#d8b4fe', '#fdf2f8'][Math.floor(Math.random()*3)];
+                canvas.appendChild(s);
+                setTimeout(() => s.remove(), 1000);
+            }
+        }
+
+        function resetGame() {
+            if(!confirm('リセットしますか？')) return;
+            const parts = document.querySelectorAll('.part');
+            parts.forEach(el => {
+                if (el.parentElement === canvas) {
+                    canvas.removeChild(el);
+                    tray.appendChild(el);
+                    el.style.position = 'relative';
+                    el.style.left = 'auto';
+                    el.style.top = 'auto';
+                    el.style.margin = '0 10px';
+                    el.classList.remove('placed-part');
+                }
+            });
+            isFinished = false;
+            document.getElementById('game-header').classList.remove('hidden-ui');
+            document.getElementById('tray').classList.remove('translate-y-full');
+            document.getElementById('celebration').classList.remove('visible');
+            canvas.style.borderColor = '#4c1d95';
+            canvas.classList.remove('reveal-mode');
+            guide.style.display = 'block';
+        }
+
+        init();
+    </script>
+</body>
+</html>
